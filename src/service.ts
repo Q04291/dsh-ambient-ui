@@ -89,6 +89,16 @@ function parseBaseUrl(raw: string): { origin: string; prefix: string } {
   return { origin: url.origin, prefix: url.pathname.replace(/\/+$/, '') }
 }
 
+/** Narrow an unknown provider entry to a well-formed currency bucket. */
+function isBalanceInfo(value: unknown): value is BalanceInfo {
+  if (typeof value !== 'object' || value === null) return false
+  const entry = value as Record<string, unknown>
+  return typeof entry.currency === 'string'
+    && typeof entry.total_balance === 'string'
+    && typeof entry.granted_balance === 'string'
+    && typeof entry.topped_up_balance === 'string'
+}
+
 /** Sum one currency bucket into a number. */
 function totalOf(balance: BalanceInfo): number {
   const value = Number(balance.total_balance)
@@ -117,13 +127,31 @@ export class AmbientService extends Service {
     this.refreshIntervalMs = Math.max(0, (config.refreshIntervalSeconds ?? DEFAULT_REFRESH_INTERVAL_SECONDS) * 1_000)
   }
 
-  /** RPC: most recent balance view. A healthy cached view is reused while fresh. */
+  /**
+   * RPC: most recent balance view. The cached view — including an error
+   * view — is reused for the whole refresh window, so a missing credential
+   * or a failing provider is not re-queried on every browser poll.
+   */
   async view(): Promise<BalanceView> {
-    const now = Date.now()
     const cached = this.cached
-    if (cached !== undefined && cached.error === undefined && now - this.cachedAt < this.refreshIntervalMs && this.refreshIntervalMs > 0) {
+    if (cached !== undefined && this.refreshIntervalMs > 0 && Date.now() - this.cachedAt < this.refreshIntervalMs) {
       return cached
     }
+    return this.queryOnce()
+  }
+
+  /**
+   * RPC: force a fresh provider query (bypasses the cache window). A query
+   * already in flight is joined instead of duplicated: its result is by
+   * definition fresher than the cache, and joining also stops a slow older
+   * response from overwriting a newer cached view.
+   */
+  async refresh(): Promise<BalanceView> {
+    return this.queryOnce()
+  }
+
+  /** Single-flight provider query; the result becomes the cached view. */
+  private queryOnce(): Promise<BalanceView> {
     if (this.inflight !== undefined) return this.inflight
     this.inflight = this.query().then((view) => {
       this.cached = view
@@ -133,14 +161,6 @@ export class AmbientService extends Service {
       this.inflight = undefined
     })
     return this.inflight
-  }
-
-  /** RPC: force a fresh provider query (bypasses the cache window). */
-  async refresh(): Promise<BalanceView> {
-    const view = await this.query()
-    this.cached = view
-    this.cachedAt = Date.now()
-    return view
   }
 
   /** RPC: current session token pressure via the token-meter service. */
@@ -165,11 +185,11 @@ export class AmbientService extends Service {
     const credentials = this.ctx.get('credentials') as
       | { resolve(ref: ReturnType<typeof credentialRef>): Promise<{ value: string } | undefined> }
       | undefined
-    const resolved = credentials === undefined ? undefined : await credentials.resolve(this.apiKeyEnv)
-    if (resolved?.value === undefined || resolved.value.length === 0) {
-      return { fetchedAt: now, available: false, balances: [], error: 'missing-credential' }
-    }
     try {
+      const resolved = credentials === undefined ? undefined : await credentials.resolve(this.apiKeyEnv)
+      if (resolved?.value === undefined || resolved.value.length === 0) {
+        return { fetchedAt: now, available: false, balances: [], error: 'missing-credential' }
+      }
       const response = await fetch(`${this.baseUrl.origin}${this.baseUrl.prefix}/user/balance`, {
         headers: { authorization: `Bearer ${resolved.value}` },
         signal: AbortSignal.timeout(QUERY_TIMEOUT_MS),
@@ -178,7 +198,7 @@ export class AmbientService extends Service {
         return { fetchedAt: now, available: false, balances: [], error: `http-${response.status}` }
       }
       const body = (await response.json()) as BalanceResponse
-      const balances = Array.isArray(body.balance_infos) ? body.balance_infos : []
+      const balances = Array.isArray(body.balance_infos) ? body.balance_infos.filter(isBalanceInfo) : []
       let total: number | undefined
       let currency: string | undefined
       if (balances.length === 1) {

@@ -51,8 +51,8 @@ export interface TokenView {
 const POLL_MS = 30_000
 
 /** Same-origin JSON fetch helper. */
-async function fetchJson<T>(path: string): Promise<T> {
-  const response = await fetch(path)
+async function fetchJson<T>(path: string, signal: AbortSignal): Promise<T> {
+  const response = await fetch(path, { signal })
   if (!response.ok) throw new Error(`ambient ${path} failed: ${response.status}`)
   return (await response.json()) as T
 }
@@ -86,59 +86,49 @@ export function BalanceWidget(props: BalanceWidgetProps): ReactElement | null {
   // effects on the setting is what actually stops the network traffic.
   const enabled = value.showBalance !== false
 
-  const refreshBalance = useCallback(() => {
-    let live = true
-    fetchJson<BalanceView>('/api/ambient/balance').then((snapshot) => {
-      if (live) setBalance(snapshot)
+  // One abortable refresh for both snapshots. Starting a new refresh aborts
+  // the previous one, so a slow older response can never overwrite a newer
+  // snapshot, and unmounting cancels whatever is still in flight. (The old
+  // per-snapshot effects only cancelled their first fetch; interval and
+  // visibility refreshes raced each other and outlived the component.)
+  const abortRef = useRef<AbortController | null>(null)
+  const refresh = useCallback(() => {
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+    const { signal } = controller
+    fetchJson<BalanceView>('/api/ambient/balance', signal).then((snapshot) => {
+      if (!signal.aborted) setBalance(snapshot)
     }, () => {
-      if (live) setBalance(null)
+      if (!signal.aborted) setBalance(null)
     })
-    return () => { live = false }
-  }, [])
-
-  const refreshTokens = useCallback(() => {
     if (sessionId === undefined) {
       setTokens(null)
-      return () => { /* nothing to cancel */ }
+    } else {
+      fetchJson<TokenView>(`/api/ambient/tokens?session=${encodeURIComponent(sessionId)}`, signal).then((snapshot) => {
+        if (!signal.aborted) setTokens(snapshot)
+      }, () => {
+        if (!signal.aborted) setTokens(null)
+      })
     }
-    let live = true
-    fetchJson<TokenView>(`/api/ambient/tokens?session=${encodeURIComponent(sessionId)}`).then((snapshot) => {
-      if (live) setTokens(snapshot)
-    }, () => {
-      if (live) setTokens(null)
-    })
-    return () => { live = false }
   }, [sessionId])
 
   useEffect(() => {
     if (!enabled) return
-    const cleanup = refreshBalance()
-    const timer = window.setInterval(refreshBalance, POLL_MS)
-    const onVisibility = (): void => {
-      if (document.visibilityState === 'visible') refreshBalance()
+    // Poll only while the tab is visible; becoming visible refreshes at once
+    // instead of waiting out the interval.
+    const poll = (): void => {
+      if (document.visibilityState === 'visible') refresh()
     }
-    document.addEventListener('visibilitychange', onVisibility)
+    poll()
+    const timer = window.setInterval(poll, POLL_MS)
+    document.addEventListener('visibilitychange', poll)
     return () => {
-      cleanup()
+      abortRef.current?.abort()
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisibility)
+      document.removeEventListener('visibilitychange', poll)
     }
-  }, [enabled, refreshBalance])
-
-  useEffect(() => {
-    if (!enabled) return
-    const cleanup = refreshTokens()
-    const timer = window.setInterval(refreshTokens, POLL_MS)
-    const onVisibility = (): void => {
-      if (document.visibilityState === 'visible') refreshTokens()
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      cleanup()
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [enabled, refreshTokens])
+  }, [enabled, refresh])
 
   // Dismiss the popover with Escape or a click outside it — an absolutely
   // positioned panel that only closes on the chip is easy to get stuck behind.
@@ -187,11 +177,6 @@ export function BalanceWidget(props: BalanceWidgetProps): ReactElement | null {
   const tokenLabel = tokens?.ok === true
     ? `${formatTokens(tokens.totalTokens)} tok`
     : undefined
-
-  const refresh = (): void => {
-    refreshBalance()
-    refreshTokens()
-  }
 
   const dotClass = balance !== null && balance.error !== undefined
     ? css.dotError
