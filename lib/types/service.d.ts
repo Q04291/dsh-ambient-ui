@@ -69,10 +69,21 @@ export declare class AmbientService extends Service {
     private cachedAt;
     private inflight;
     constructor(ctx: Context, config?: AmbientConfig);
-    /** RPC: most recent balance view. A healthy cached view is reused while fresh. */
+    /**
+     * RPC: most recent balance view. The cached view — including an error
+     * view — is reused for the whole refresh window, so a missing credential
+     * or a failing provider is not re-queried on every browser poll.
+     */
     view(): Promise<BalanceView>;
-    /** RPC: force a fresh provider query (bypasses the cache window). */
+    /**
+     * RPC: force a fresh provider query (bypasses the cache window). A query
+     * already in flight is joined instead of duplicated: its result is by
+     * definition fresher than the cache, and joining also stops a slow older
+     * response from overwriting a newer cached view.
+     */
     refresh(): Promise<BalanceView>;
+    /** Single-flight provider query; the result becomes the cached view. */
+    private queryOnce;
     /** RPC: current session token pressure via the token-meter service. */
     tokens(session: Session): TokenView;
     /** Query the provider, tolerating every failure into a view with an error field. */
