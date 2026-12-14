@@ -44,15 +44,15 @@
 - 时间驱动的小数位移 + `requestAnimationFrame`；`prefers-reduced-motion` 下只画一帧静态点阵。
 - 轨迹密度与 `speed` 解耦：像素按"新增了几块内容"生成，单帧最多 6 个，避免突发流量糊成一片。
 
-> 插件 ID：`dsh-ambient-ui` · 当前版本：`1.3.3`（DSH 原生弹窗改用同一份玻璃底色；已适配 DSH 0.2.0-rc.2；仍用 DSH 0.1.2-rc.1 运行时请留在 `1.2.0`）
+> 插件 ID：`dsh-ambient-ui` · 当前版本：`1.4.0`（已适配 DSH 0.3.0-rc.2；仍用 DSH 0.2.0-rc.2 运行时请留在 `1.3.3`，DSH 0.1.2-rc.1 请留在 `1.2.0`）
 
 ## 环境要求
 
-- DSH `0.2.0-rc.2`。`0.2.0` 把设置模型换成“插件自己的 `Config`”：Host 侧用 schemastery
+- DSH `0.3.0-rc.2`（peer 范围 `^0.3.0-rc.2`，cordis `^4.2.0`）。设置模型自 `0.2.0` 起换成“插件自己的 `Config`”：Host 侧用 schemastery
   `.volatile()` 声明可即时编辑的字段，表单按 profile 条目 id 下发，浏览器侧通过
   `ctx.configForms.get(entryId)` 读写；`ctx.settingsScope` 与
   `ctx.settings.installSection` 均已移除，旧版插件必须按本次适配更新。
-  仍跑在 DSH `0.1.2-rc.1` 上的运行时请安装本插件的 `1.2.0`，不要升级到 `1.3.0`。
+  仍跑在 DSH `0.2.0-rc.2` 上的运行时请安装本插件的 `1.3.3`，DSH `0.1.2-rc.1` 请安装 `1.2.0`，不要升级到 `1.4.0`。
 - Node.js ≥ 22.19
 - 余额提供方 API Key（默认读取 `DEEPSEEK_API_KEY`；可通过插件配置 `baseUrl` / `apiKeyEnv` 接入兼容端点）
 
@@ -83,7 +83,7 @@ dsh plugin --profile desktop add https://github.com/Q04291/dsh-ambient-ui
 > 仓库已提交构建产物（`lib/`），从 Git 安装**不需要**执行构建脚本，pnpm 11+ 也不会要求 `allowBuilds` 放行。
 > 如果仍报 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`（提示在 profile 的 `pnpm-workspace.yaml` 里写 `allowBuilds`），说明装到的是仍带 `prepare` 脚本的旧提交（`v1.2.0` 及更早）：改用上面的 npm 安装，或拉取最新提交后重装。
 >
-> 版本与运行时对应关系：DSH `0.2.0-rc.2` → 插件 `1.3.0+`；DSH `0.1.2-rc.1` → 插件 `1.2.0`（peer 范围不含 0.2，装错版本会被 DSH 的兼容性检查拒绝）。
+> 版本与运行时对应关系：DSH `0.3.0-rc.2` → 插件 `1.4.0+`；DSH `0.2.0-rc.2` → 插件 `1.3.0`–`1.3.3`；DSH `0.1.2-rc.1` → 插件 `1.2.0`（装错版本会被 DSH 的兼容性检查拒绝）。
 
 ### 从本地目录安装（开发调试）
 
